@@ -195,7 +195,7 @@
   <script>
     (function() {
       // Isi langsung URL Web App Google Apps Script (/exec) Anda di bawah ini jika ingin otomatis terisi di semua perangkat:
-      const DEFAULT_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbydc4Mwl0EEKf7XLyQmFSNq4PvsnH8AsycaDUpQ2CzIS37uUWqRJ8gFQ8FAtkkpR6sM/exec';
+      const DEFAULT_WEB_APP_URL = '';
       const STORAGE_KEY = 'funrun2027_webapp_url';
 
       let html5QrScanner = null;
@@ -256,16 +256,76 @@
         if (pEl) pEl.textContent = String(Math.max(0, total - done));
       }
 
+      function requestJsonp(baseUrl, queryParams, onSuccess, onError, timeoutMs) {
+        const cleanUrl = String(baseUrl || '').trim();
+        if (!cleanUrl) {
+          if (typeof onError === 'function') onError(new Error('URL Web App kosong.'));
+          return;
+        }
+
+        const cbName = 'funrunCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        const scriptEl = document.createElement('script');
+        let completed = false;
+
+        const cleanup = function() {
+          clearTimeout(timer);
+          if (scriptEl && scriptEl.parentNode) {
+            scriptEl.parentNode.removeChild(scriptEl);
+          }
+          try {
+            delete window[cbName];
+          } catch (e) {
+            window[cbName] = undefined;
+          }
+        };
+
+        const timer = setTimeout(function() {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          if (typeof onError === 'function') {
+            onError(new Error('Waktu tunggu respons server habis. Pastikan deployment Web App disetel ke "Anyone".'));
+          }
+        }, timeoutMs || 15000);
+
+        window[cbName] = function(payload) {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          if (typeof onSuccess === 'function') onSuccess(payload);
+        };
+
+        scriptEl.onerror = function() {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          if (typeof onError === 'function') {
+            onError(new Error('Gagal memuat respons dari Google Apps Script. Periksa URL /exec & akses "Anyone".'));
+          }
+        };
+
+        const parts = [];
+        const mergedParams = Object.assign({}, queryParams || {}, {
+          callback: cbName,
+          _t: String(Date.now())
+        });
+        Object.keys(mergedParams).forEach(function(k) {
+          parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(mergedParams[k])));
+        });
+
+        const sep = cleanUrl.indexOf('?') !== -1 ? '&' : '?';
+        scriptEl.src = cleanUrl + sep + parts.join('&');
+        document.body.appendChild(scriptEl);
+      }
+
       window.loadParticipantsFromServer = function() {
         const url = getWebAppUrl();
         if (!url) return;
 
-        const sep = url.indexOf('?') !== -1 ? '&' : '?';
-        const endpoint = url + sep + 'action=getparticipants&_t=' + Date.now();
-
-        fetch(endpoint, { method: 'GET' })
-          .then(function(r) { return r.json(); })
-          .then(function(data) {
+        requestJsonp(
+          url,
+          { action: 'getparticipants' },
+          function(data) {
             const badge = document.getElementById('scannerConnectionBadge');
             if (badge) {
               badge.textContent = '🟢 Terhubung ke Spreadsheet';
@@ -274,14 +334,16 @@
             if (data && Array.isArray(data.participants)) {
               updateKpi(data.participants);
             }
-          })
-          .catch(function() {
+          },
+          function() {
             const badge = document.getElementById('scannerConnectionBadge');
             if (badge) {
               badge.textContent = '⚠️ Cek URL / Deployment';
               badge.className = 'px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold';
             }
-          });
+          },
+          15000
+        );
       };
 
       window.saveAndTestWebAppUrl = function() {
@@ -383,13 +445,10 @@
           resultBox.innerHTML = '<p class="text-amber-300 font-bold">⏳ Memverifikasi BIB <strong>' + cleanBib + '</strong> &amp; menyimpan Check-In...</p>';
         }
 
-        fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'checkin', bib: cleanBib })
-        })
-          .then(function(resp) { return resp.json(); })
-          .then(function(res) {
+        requestJsonp(
+          url,
+          { action: 'checkin', bib: cleanBib },
+          function(res) {
             isCheckInBusy = false;
             playBeep(Boolean(res && res.success));
             if (!res || !res.success) {
@@ -412,14 +471,16 @@
                 '</div>';
             }
             window.loadParticipantsFromServer();
-          })
-          .catch(function(err) {
+          },
+          function(err) {
             isCheckInBusy = false;
             playBeep(false);
             if (resultBox) {
               resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ Gagal menghubungi server: ' + (err && err.message ? err.message : 'Koneksi terputus') + '</div>';
             }
-          });
+          },
+          15000
+        );
       };
 
       document.addEventListener('DOMContentLoaded', function() {
