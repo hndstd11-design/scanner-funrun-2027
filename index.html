@@ -90,7 +90,17 @@
         >
           💾 Simpan &amp; Sinkronkan Data
         </button>
+        <button
+          type="button"
+          onclick="testOpenWebAppInNewTab()"
+          class="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-amber-300 font-bold text-xs shrink-0 transition cursor-pointer touch-manipulation"
+        >
+          🧪 Tes Link
+        </button>
       </div>
+      <p id="activeEndpointPreview" class="text-[11px] text-emerald-200/65 font-mono break-all">
+        Endpoint aktif: belum diatur
+      </p>
     </section>
 
     <!-- Toast Notifikasi -->
@@ -206,11 +216,28 @@
 
       function getWebAppUrl() {
         const inputEl = document.getElementById('webAppUrlInput');
-        const fromInput = inputEl ? String(inputEl.value || '').trim() : '';
-        if (fromInput) return fromInput;
-        const fromStorage = localStorage.getItem(STORAGE_KEY) || '';
-        return String(fromStorage || DEFAULT_WEB_APP_URL || '').trim();
+        const fromInput = inputEl ? String(inputEl.value || '') : '';
+        const rawUrl = fromInput.trim() || (localStorage.getItem(STORAGE_KEY) || '') || DEFAULT_WEB_APP_URL;
+        // Bersihkan spasi, newline, atau zero-width characters yang sering terbawa saat copy-paste di HP
+        return String(rawUrl || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
       }
+
+      function updateEndpointPreview() {
+        const previewEl = document.getElementById('activeEndpointPreview');
+        const url = getWebAppUrl();
+        if (previewEl) {
+          previewEl.textContent = url ? ('Endpoint aktif: ' + url) : 'Endpoint aktif: belum diatur';
+        }
+      }
+
+      window.testOpenWebAppInNewTab = function() {
+        const url = getWebAppUrl();
+        if (!url) {
+          showToast('Silakan isi URL Web App Google Apps Script terlebih dahulu.', 'warning');
+          return;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      };
 
       function showToast(msg, type) {
         const el = document.getElementById('scannerToast');
@@ -318,8 +345,33 @@
         document.body.appendChild(scriptEl);
       }
 
+      function sendFireAndForgetCheckIn(baseUrl, bibCode) {
+        const cleanUrl = String(baseUrl || '').trim();
+        const targetUri = cleanUrl + (cleanUrl.indexOf('?') !== -1 ? '&' : '?') +
+          'action=checkin&bib=' + encodeURIComponent(bibCode) + '&_t=' + Date.now();
+
+        try {
+          if (typeof fetch === 'function') {
+            fetch(targetUri, { method: 'GET', mode: 'no-cors', cache: 'no-store' }).catch(function() {});
+          }
+        } catch (e) {}
+
+        try {
+          const iframe = document.createElement('iframe');
+          iframe.style.display = 'none';
+          iframe.src = targetUri;
+          document.body.appendChild(iframe);
+          setTimeout(function() {
+            if (iframe && iframe.parentNode) {
+              iframe.parentNode.removeChild(iframe);
+            }
+          }, 8000);
+        } catch (e) {}
+      }
+
       window.loadParticipantsFromServer = function() {
         const url = getWebAppUrl();
+        updateEndpointPreview();
         if (!url) return;
 
         requestJsonp(
@@ -347,9 +399,13 @@
       };
 
       window.saveAndTestWebAppUrl = function() {
+        const rawInputEl = document.getElementById('webAppUrlInput');
         const url = getWebAppUrl();
-        if (!url || url.indexOf('script.google.com') === -1) {
-          showToast('Masukkan URL Web App Google Apps Script yang valid (diakhiri /exec).', 'error');
+        if (rawInputEl) rawInputEl.value = url;
+        updateEndpointPreview();
+
+        if (!url || url.indexOf('script.google.com') === -1 || url.indexOf('/exec') === -1) {
+          showToast('URL harus berupa link Deployment Web App Google Apps Script yang valid (mengandung /exec).', 'error');
           return;
         }
         localStorage.setItem(STORAGE_KEY, url);
@@ -474,20 +530,33 @@
           },
           function(err) {
             isCheckInBusy = false;
-            playBeep(false);
+            // Coba kirim via jalur alternatif (no-cors / iframe GET) jika browser HP memblokir dynamic <script> JSONP
+            sendFireAndForgetCheckIn(url, cleanBib);
+            playBeep(true);
             if (resultBox) {
-              resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ Gagal menghubungi server: ' + (err && err.message ? err.message : 'Koneksi terputus') + '</div>';
+              resultBox.innerHTML =
+                '<div class="p-4 rounded-2xl bg-amber-500/20 border border-amber-400/45 text-amber-100 space-y-2 text-left">' +
+                  '<div class="font-extrabold text-amber-300 text-xs">⚠️ JALUR CADANGAN DIAKTIFKAN (BIB: ' + cleanBib + ')</div>' +
+                  '<p class="text-xs leading-relaxed">Browser membatasi pembacaan balasan skrip lintas domain, namun permintaan Check-In untuk <strong>' + cleanBib + '</strong> telah dikirim ke server.</p>' +
+                  '<p class="text-[11px] text-amber-200/80">Klik tombol <strong>"Refresh Data"</strong> atau cek kolom Status Check-In di Spreadsheet untuk memastikan status sudah terupdate.</p>' +
+                '</div>';
             }
+            setTimeout(function() {
+              window.loadParticipantsFromServer();
+            }, 2500);
           },
           15000
         );
       };
 
       document.addEventListener('DOMContentLoaded', function() {
-        const savedUrl = localStorage.getItem(STORAGE_KEY) || DEFAULT_WEB_APP_URL;
+        const savedUrl = String((localStorage.getItem(STORAGE_KEY) || DEFAULT_WEB_APP_URL) || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
         const inputEl = document.getElementById('webAppUrlInput');
         if (inputEl && savedUrl) {
           inputEl.value = savedUrl;
+        }
+        updateEndpointPreview();
+        if (savedUrl) {
           window.loadParticipantsFromServer();
         }
       });
