@@ -418,6 +418,62 @@
         document.body.appendChild(scriptEl);
       }
 
+      function verifyCheckInFromSpreadsheet(baseUrl, cleanBib, isAuto, resultBox) {
+        sendFireAndForgetCheckIn(baseUrl, cleanBib);
+
+        setTimeout(function() {
+          requestJsonp(
+            baseUrl,
+            { action: 'getparticipants' },
+            function(data) {
+              isCheckInBusy = false;
+              const list = (data && Array.isArray(data.participants)) ? data.participants : [];
+              updateKpi(list);
+
+              const found = list.find(function(item) {
+                return String(item.bib || '').trim().toUpperCase() === cleanBib;
+              });
+
+              if (found) {
+                const isDone = String(found.statusCheckIn || '').toLowerCase().indexOf('sudah') !== -1;
+                playBeep(true);
+                window.openCheckInSuccessModal(found, isDone);
+
+                if (resultBox) {
+                  resultBox.innerHTML =
+                    '<div class="text-left space-y-3">' +
+                      '<span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold ' + (isDone ? 'bg-emerald-500/25 text-emerald-300' : 'bg-amber-400/20 text-amber-300') + '">' +
+                        (isDone ? (isAuto ? '⚡ AUTO CHECK-IN TERSIMPAN' : '✅ CHECK-IN TERSIMPAN') : '⏳ MENUNGGU SINKRONISASI') +
+                      '</span>' +
+                      '<h3 class="text-xl font-extrabold text-white">' + found.nama + '</h3>' +
+                      '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + found.bib + '</strong> • NIP: <strong>' + (found.nip || '-') + '</strong></p>' +
+                      '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + (found.darurat || '-') + ' • Medis: ' + (found.medis || 'Tidak ada') + '</p>' +
+                      '<p class="text-[11px] text-emerald-300/80">Status Spreadsheet: <strong>' + (found.statusCheckIn || 'Terproses') + '</strong> (' + (found.waktuCheckIn || '-') + ')</p>' +
+                    '</div>';
+                }
+              } else {
+                playBeep(false);
+                if (resultBox) {
+                  resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ Nomor BIB "' + cleanBib + '" tidak ditemukan di Spreadsheet.</div>';
+                }
+              }
+            },
+            function(err) {
+              isCheckInBusy = false;
+              playBeep(false);
+              if (resultBox) {
+                resultBox.innerHTML =
+                  '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 space-y-1.5 text-left">' +
+                    '<div class="font-extrabold text-xs">❌ GAGAL MEMVERIFIKASI PENYIMPANAN KE SPREADSHEET</div>' +
+                    '<p class="text-xs">' + ((err && err.message) || 'Periksa akses Deployment Web App Google Apps Script ("Who has access: Anyone") lalu deploy ulang sebagai versi baru.') + '</p>' +
+                  '</div>';
+              }
+            },
+            15000
+          );
+        }, 1200);
+      }
+
       function sendFireAndForgetCheckIn(baseUrl, bibCode) {
         const cleanUrl = String(baseUrl || '').trim();
         const targetUri = cleanUrl + (cleanUrl.indexOf('?') !== -1 ? '&' : '?') +
@@ -461,11 +517,8 @@
             }
           },
           function() {
-            const badge = document.getElementById('scannerConnectionBadge');
-            if (badge) {
-              badge.textContent = '⚠️ Cek URL / Deployment';
-              badge.className = 'px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold';
-            }
+            // Jika JSONP langsung gagal, kirim via jalur GET/iframe lalu verifikasi ulang data dari Spreadsheet
+            verifyCheckInFromSpreadsheet(url, cleanBib, Boolean(isAuto), resultBox);
           },
           15000
         );
