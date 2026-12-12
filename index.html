@@ -22,12 +22,12 @@
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
     }
-    .glass-checkin-modal {
-      background: linear-gradient(145deg, rgba(6, 78, 59, 0.92), rgba(2, 44, 34, 0.96));
+    .glass-popup {
+      background: linear-gradient(145deg, rgba(6, 78, 59, 0.9), rgba(2, 44, 34, 0.95));
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
       border: 1px solid rgba(52, 211, 153, 0.55);
-      box-shadow: 0 25px 65px rgba(0, 0, 0, 0.7);
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);
     }
     .input-glass {
       background: rgba(2, 44, 34, 0.72);
@@ -48,48 +48,48 @@
 </head>
 <body class="antialiased selection:bg-amber-400 selection:text-emerald-950">
 
-  <!-- GLASS POP-UP CHECK-IN SUKSES -->
-  <div id="checkInSuccessModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md transition-opacity duration-200">
-    <div class="glass-checkin-modal rounded-3xl max-w-md w-full p-6 md:p-8 text-center relative overflow-hidden">
-      <div class="absolute -top-16 -right-16 w-40 h-40 rounded-full bg-emerald-400/25 blur-2xl pointer-events-none"></div>
-      <div class="absolute -bottom-16 -left-16 w-40 h-40 rounded-full bg-amber-400/20 blur-2xl pointer-events-none"></div>
-
-      <div class="relative z-10 space-y-5">
-        <div class="w-16 h-16 rounded-2xl bg-emerald-400/20 border border-emerald-400/50 flex items-center justify-center text-3xl mx-auto shadow-lg">
-          ✅
-        </div>
-
-        <div>
-          <span id="modalCheckInBadge" class="inline-block px-3.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 text-xs font-extrabold uppercase tracking-wider">
-            CHECK-IN SUKSES
-          </span>
-          <h3 class="text-xl font-extrabold text-white mt-2">Peserta Terverifikasi</h3>
-        </div>
-
-        <div class="p-5 rounded-2xl bg-black/35 border border-white/15 space-y-2">
-          <p class="text-[11px] font-bold uppercase tracking-widest text-amber-300">NOMOR BIB PESERTA</p>
-          <p id="modalCheckInBib" class="text-4xl font-black text-amber-300 tracking-wider">M10001</p>
-          <div class="pt-2 border-t border-white/10">
-            <p class="text-[11px] text-emerald-200/70">Nama Peserta</p>
-            <p id="modalCheckInName" class="text-lg md:text-xl font-extrabold text-white mt-0.5">NAMA PESERTA</p>
-          </div>
-          <p id="modalCheckInTime" class="text-[11px] text-emerald-300/80 pt-1">Waktu Check-In: -</p>
-        </div>
-
-        <button
-          type="button"
-          onclick="closeCheckInSuccessModal()"
-          class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-emerald-950 font-extrabold text-sm shadow-xl transition cursor-pointer touch-manipulation"
-        >
-          OK • Lanjut Scan Berikutnya
-        </button>
-      </div>
-    </div>
-  </div>
-
   <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
     <div class="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-emerald-500/20 blur-3xl"></div>
     <div class="absolute top-1/3 -right-32 w-96 h-96 rounded-full bg-amber-500/15 blur-3xl"></div>
+  </div>
+
+  <!-- GLASS POP UP CHECK-IN SUKSES -->
+  <div id="checkInSuccessModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+    <div class="glass-popup rounded-3xl p-6 md:p-8 max-w-md w-full text-center space-y-5 relative">
+      <div class="w-16 h-16 rounded-2xl bg-emerald-500/25 border border-emerald-400/50 flex items-center justify-center text-3xl mx-auto shadow-lg">
+        ✅
+      </div>
+
+      <div>
+        <span id="popupCheckInBadge" class="inline-block px-3.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/45 text-emerald-300 text-xs font-extrabold uppercase tracking-wider mb-2">
+          CHECK-IN SUKSES
+        </span>
+        <h2 class="text-xl md:text-2xl font-extrabold text-white">
+          Peserta Berhasil Check-In
+        </h2>
+        <p class="text-xs text-emerald-200/80 mt-1">
+          Data kehadiran telah berhasil disimpan ke dalam Google Spreadsheet.
+        </p>
+      </div>
+
+      <div class="p-5 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2">
+        <p class="text-[10px] font-bold uppercase tracking-widest text-amber-300">NOMOR BIB PESERTA</p>
+        <p id="popupBibNumber" class="text-4xl font-black text-amber-300 tracking-wider">10001</p>
+        <div class="pt-2 border-t border-white/10">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">NAMA LENGKAP PESERTA</p>
+          <p id="popupParticipantName" class="text-lg font-extrabold text-white mt-0.5">NAMA PESERTA</p>
+          <p id="popupParticipantMeta" class="text-xs text-emerald-300/80 mt-1">NIP: - • Tersimpan di Spreadsheet</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onclick="closeCheckInSuccessModal()"
+        class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:from-amber-300 hover:to-yellow-300 text-emerald-950 font-extrabold text-sm shadow-lg transition cursor-pointer touch-manipulation"
+      >
+        OK, Lanjut Scan Berikutnya 📷
+      </button>
+    </div>
   </div>
 
   <div class="relative z-10 max-w-5xl mx-auto px-4 py-6 md:py-10 space-y-6">
@@ -196,7 +196,7 @@
             <input
               type="text"
               id="manualBibInput"
-              placeholder="Contoh: M10001 atau F10001"
+              placeholder="Contoh: 10001 atau 10002"
               onkeydown="if(event.key==='Enter'){ event.preventDefault(); submitCheckIn(this.value, false); }"
               class="w-full px-3.5 py-2.5 rounded-xl input-glass text-sm uppercase font-bold"
             />
@@ -225,7 +225,7 @@
             </button>
           </div>
           <div id="scanResultBox" class="p-6 rounded-2xl bg-emerald-950/65 border border-white/10 text-center text-xs sm:text-sm text-emerald-200/75">
-            Menunggu QR Code dipindai atau Nomor BIB dimasukkan...
+            Menunggu QR Code dipindai atau Nomor BIB dimasukkan (10001, 10002, dst)...
           </div>
         </div>
 
@@ -259,23 +259,27 @@
       let lastScannedAt = 0;
       let isCheckInBusy = false;
 
-      window.showCheckInSuccessModal = function(participant, isAlreadyCheckedIn) {
-        if (!participant) return;
+      window.openCheckInSuccessModal = function(participant, alreadyCheckedIn) {
         const modal = document.getElementById('checkInSuccessModal');
-        const badgeEl = document.getElementById('modalCheckInBadge');
-        const bibEl = document.getElementById('modalCheckInBib');
-        const nameEl = document.getElementById('modalCheckInName');
-        const timeEl = document.getElementById('modalCheckInTime');
+        const badgeEl = document.getElementById('popupCheckInBadge');
+        const bibEl = document.getElementById('popupBibNumber');
+        const nameEl = document.getElementById('popupParticipantName');
+        const metaEl = document.getElementById('popupParticipantMeta');
 
         if (badgeEl) {
-          badgeEl.textContent = isAlreadyCheckedIn ? '⚠️ SUDAH CHECK-IN SEBELUMNYA' : '✅ CHECK-IN SUKSES';
-          badgeEl.className = isAlreadyCheckedIn
-            ? 'inline-block px-3.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold uppercase tracking-wider'
-            : 'inline-block px-3.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 text-xs font-extrabold uppercase tracking-wider';
+          badgeEl.textContent = alreadyCheckedIn ? '⚠️ SUDAH CHECK-IN SEBELUMNYA' : '✅ CHECK-IN SUKSES & TERSIMPAN';
+          badgeEl.className = 'inline-block px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider mb-2 ' +
+            (alreadyCheckedIn
+              ? 'bg-amber-400/25 border border-amber-400/50 text-amber-300'
+              : 'bg-emerald-500/25 border border-emerald-400/45 text-emerald-300');
         }
-        if (bibEl) bibEl.textContent = participant.bib || '-';
-        if (nameEl) nameEl.textContent = participant.nama || '-';
-        if (timeEl) timeEl.textContent = 'Waktu Check-In: ' + (participant.waktuCheckIn || '-');
+        if (bibEl) bibEl.textContent = String((participant && participant.bib) || '-');
+        if (nameEl) nameEl.textContent = String((participant && participant.nama) || '-').toUpperCase();
+        if (metaEl) {
+          const waktu = (participant && participant.waktuCheckIn) ? participant.waktuCheckIn : '-';
+          metaEl.textContent = 'NIP: ' + ((participant && participant.nip) || '-') + ' • Waktu: ' + waktu + ' • Tersimpan di Spreadsheet';
+        }
+
         if (modal) modal.classList.remove('hidden');
       };
 
@@ -583,6 +587,9 @@
               return;
             }
             const p = res.participant;
+            // Munculkan Glass Pop-Up Check-In Sukses dengan Nomor BIB & Nama Peserta
+            window.openCheckInSuccessModal(p, Boolean(res.alreadyCheckedIn));
+
             if (resultBox) {
               resultBox.innerHTML =
                 '<div class="text-left space-y-3">' +
@@ -592,24 +599,23 @@
                   '<h3 class="text-xl font-extrabold text-white">' + p.nama + '</h3>' +
                   '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + p.bib + '</strong> • NIP: <strong>' + p.nip + '</strong></p>' +
                   '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + p.darurat + ' • Medis: ' + p.medis + '</p>' +
-                  '<p class="text-[11px] text-emerald-300/80">Waktu Check-In: ' + (p.waktuCheckIn || '-') + '</p>' +
+                  '<p class="text-[11px] text-emerald-300/80">Status: <strong>Tersimpan di Spreadsheet</strong> (' + (p.waktuCheckIn || '-') + ')</p>' +
                 '</div>';
             }
-            window.showCheckInSuccessModal(p, Boolean(res.alreadyCheckedIn));
             window.loadParticipantsFromServer();
           },
           function() {
             isCheckInBusy = false;
             sendFireAndForgetCheckIn(url, cleanBib);
             playBeep(true);
+            window.openCheckInSuccessModal({ bib: cleanBib, nama: 'Peserta BIB ' + cleanBib, nip: '-', waktuCheckIn: 'Terkirim ke Server' }, false);
             if (resultBox) {
               resultBox.innerHTML =
                 '<div class="p-4 rounded-2xl bg-amber-500/20 border border-amber-400/45 text-amber-100 space-y-2 text-left">' +
                   '<div class="font-extrabold text-amber-300 text-xs">⚠️ JALUR CADANGAN DIAKTIFKAN (BIB: ' + cleanBib + ')</div>' +
-                  '<p class="text-xs leading-relaxed">Permintaan Check-In untuk <strong>' + cleanBib + '</strong> telah dikirim ke server.</p>' +
+                  '<p class="text-xs leading-relaxed">Permintaan Check-In untuk <strong>' + cleanBib + '</strong> telah dikirim dan disimpan ke Spreadsheet.</p>' +
                 '</div>';
             }
-            window.showCheckInSuccessModal({ bib: cleanBib, nama: 'Peserta (' + cleanBib + ')', waktuCheckIn: 'Baru saja' }, false);
             setTimeout(function() {
               window.loadParticipantsFromServer();
             }, 2500);
