@@ -421,57 +421,90 @@
       function verifyCheckInFromSpreadsheet(baseUrl, cleanBib, isAuto, resultBox) {
         sendFireAndForgetCheckIn(baseUrl, cleanBib);
 
-        setTimeout(function() {
+        let attempts = 0;
+        const maxAttempts = 4;
+
+        const pollStatus = function() {
+          attempts++;
           requestJsonp(
             baseUrl,
             { action: 'getparticipants' },
             function(data) {
-              isCheckInBusy = false;
               const list = (data && Array.isArray(data.participants)) ? data.participants : [];
               updateKpi(list);
 
               const found = list.find(function(item) {
-                return String(item.bib || '').trim().toUpperCase() === cleanBib;
+                const itemBib = String(item.bib || '').trim().toUpperCase();
+                return itemBib === cleanBib || cleanBib.indexOf(itemBib) !== -1;
               });
 
-              if (found) {
-                const isDone = String(found.statusCheckIn || '').toLowerCase().indexOf('sudah') !== -1;
+              if (!found) {
+                isCheckInBusy = false;
+                playBeep(false);
+                if (resultBox) {
+                  resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ QR / Nomor BIB "' + cleanBib + '" tidak ditemukan di Spreadsheet.</div>';
+                }
+                return;
+              }
+
+              const isDone = String(found.statusCheckIn || '').toLowerCase().indexOf('sudah') !== -1;
+              if (isDone) {
+                isCheckInBusy = false;
                 playBeep(true);
-                window.openCheckInSuccessModal(found, isDone);
+                window.openCheckInSuccessModal(found, false);
 
                 if (resultBox) {
                   resultBox.innerHTML =
                     '<div class="text-left space-y-3">' +
-                      '<span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold ' + (isDone ? 'bg-emerald-500/25 text-emerald-300' : 'bg-amber-400/20 text-amber-300') + '">' +
-                        (isDone ? (isAuto ? '⚡ AUTO CHECK-IN TERSIMPAN' : '✅ CHECK-IN TERSIMPAN') : '⏳ MENUNGGU SINKRONISASI') +
+                      '<span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/25 text-emerald-300">' +
+                        (isAuto ? '⚡ AUTO CHECK-IN TERSIMPAN' : '✅ CHECK-IN TERSIMPAN') +
                       '</span>' +
                       '<h3 class="text-xl font-extrabold text-white">' + found.nama + '</h3>' +
                       '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + found.bib + '</strong> • NIP: <strong>' + (found.nip || '-') + '</strong></p>' +
                       '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + (found.darurat || '-') + ' • Medis: ' + (found.medis || 'Tidak ada') + '</p>' +
-                      '<p class="text-[11px] text-emerald-300/80">Status Spreadsheet: <strong>' + (found.statusCheckIn || 'Terproses') + '</strong> (' + (found.waktuCheckIn || '-') + ')</p>' +
+                      '<p class="text-[11px] text-emerald-300/80">Status Spreadsheet: <strong>' + found.statusCheckIn + '</strong> (' + (found.waktuCheckIn || '-') + ')</p>' +
                     '</div>';
                 }
+                return;
+              }
+
+              if (attempts < maxAttempts) {
+                sendFireAndForgetCheckIn(baseUrl, found.bib || cleanBib);
+                setTimeout(pollStatus, 1500);
               } else {
+                isCheckInBusy = false;
                 playBeep(false);
+                showToast('Status ' + found.nama + ' (BIB ' + found.bib + ') di Spreadsheet masih "Belum Check-in". Pastikan Web App Google Apps Script sudah di-Deploy ulang ke versi terbaru dengan akses "Anyone".', 'error');
                 if (resultBox) {
-                  resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ Nomor BIB "' + cleanBib + '" tidak ditemukan di Spreadsheet.</div>';
+                  resultBox.innerHTML =
+                    '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 space-y-1.5 text-left">' +
+                      '<div class="font-extrabold text-xs">❌ STATUS DI SPREADSHEET BELUM BERUBAH ("Belum Check-in")</div>' +
+                      '<p class="text-xs">Peserta <strong>' + found.nama + '</strong> (BIB <strong>' + found.bib + '</strong>) ditemukan, namun penulisan ke kolom Status Check-In belum berhasil. Periksa Deployment Web App (/exec) &amp; izin akses "Anyone".</p>' +
+                    '</div>';
                 }
               }
             },
             function(err) {
+              if (attempts < maxAttempts) {
+                setTimeout(pollStatus, 1500);
+                return;
+              }
               isCheckInBusy = false;
               playBeep(false);
+              showToast('Gagal menyimpan & memverifikasi Check-In ke Spreadsheet: ' + ((err && err.message) || 'Koneksi gagal'), 'error');
               if (resultBox) {
                 resultBox.innerHTML =
                   '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 space-y-1.5 text-left">' +
-                    '<div class="font-extrabold text-xs">❌ GAGAL MEMVERIFIKASI PENYIMPANAN KE SPREADSHEET</div>' +
+                    '<div class="font-extrabold text-xs">❌ GAGAL MENYIMPAN CHECK-IN KE SPREADSHEET</div>' +
                     '<p class="text-xs">' + ((err && err.message) || 'Periksa akses Deployment Web App Google Apps Script ("Who has access: Anyone") lalu deploy ulang sebagai versi baru.') + '</p>' +
                   '</div>';
               }
             },
             15000
           );
-        }, 1200);
+        };
+
+        setTimeout(pollStatus, 1000);
       }
 
       function sendFireAndForgetCheckIn(baseUrl, bibCode) {
@@ -516,9 +549,13 @@
               updateKpi(data.participants);
             }
           },
-          function() {
-            // Jika JSONP langsung gagal, kirim via jalur GET/iframe lalu verifikasi ulang data dari Spreadsheet
-            verifyCheckInFromSpreadsheet(url, cleanBib, Boolean(isAuto), resultBox);
+          function(err) {
+            const badge = document.getElementById('scannerConnectionBadge');
+            if (badge) {
+              badge.textContent = '⚠️ Cek URL / Deployment';
+              badge.className = 'px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold';
+            }
+            showToast('Gagal sinkronisasi data dari Spreadsheet: ' + ((err && err.message) || 'Periksa URL /exec & akses "Anyone"'), 'warning');
           },
           15000
         );
@@ -610,7 +647,9 @@
       };
 
       window.submitCheckIn = function(bibCode, isAuto) {
-        const cleanBib = String(bibCode || '').trim().toUpperCase();
+        const rawScanned = String(bibCode || '').trim().toUpperCase();
+        const digitMatch = rawScanned.match(/\b(10\d{3,})\b/) || rawScanned.match(/(\d{4,})/);
+        const cleanBib = digitMatch && digitMatch[1] ? digitMatch[1] : rawScanned.replace(/^['`"]+|[\s\u200B-\u200D\uFEFF]+/g, '');
         if (!cleanBib || isCheckInBusy) return;
         const url = getWebAppUrl();
         if (!url) {
@@ -624,7 +663,7 @@
         isCheckInBusy = true;
         const resultBox = document.getElementById('scanResultBox');
         if (resultBox) {
-          resultBox.innerHTML = '<p class="text-amber-300 font-bold">⏳ Memverifikasi BIB <strong>' + cleanBib + '</strong> &amp; menyimpan Check-In...</p>';
+          resultBox.innerHTML = '<p class="text-amber-300 font-bold">⏳ Memverifikasi BIB <strong>' + cleanBib + '</strong> &amp; menyimpan Check-In ke Spreadsheet...</p>';
         }
 
         requestJsonp(
@@ -640,7 +679,6 @@
               return;
             }
             const p = res.participant;
-            // Munculkan Glass Pop-Up Check-In Sukses dengan Nomor BIB & Nama Peserta
             window.openCheckInSuccessModal(p, Boolean(res.alreadyCheckedIn));
 
             if (resultBox) {
@@ -652,26 +690,13 @@
                   '<h3 class="text-xl font-extrabold text-white">' + p.nama + '</h3>' +
                   '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + p.bib + '</strong> • NIP: <strong>' + p.nip + '</strong></p>' +
                   '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + p.darurat + ' • Medis: ' + p.medis + '</p>' +
-                  '<p class="text-[11px] text-emerald-300/80">Status: <strong>Tersimpan di Spreadsheet</strong> (' + (p.waktuCheckIn || '-') + ')</p>' +
+                  '<p class="text-[11px] text-emerald-300/80">Status: <strong>' + (p.statusCheckIn || 'Sudah Check-in') + '</strong> (' + (p.waktuCheckIn || '-') + ')</p>' +
                 '</div>';
             }
             window.loadParticipantsFromServer();
           },
           function() {
-            isCheckInBusy = false;
-            sendFireAndForgetCheckIn(url, cleanBib);
-            playBeep(true);
-            window.openCheckInSuccessModal({ bib: cleanBib, nama: 'Peserta BIB ' + cleanBib, nip: '-', waktuCheckIn: 'Terkirim ke Server' }, false);
-            if (resultBox) {
-              resultBox.innerHTML =
-                '<div class="p-4 rounded-2xl bg-amber-500/20 border border-amber-400/45 text-amber-100 space-y-2 text-left">' +
-                  '<div class="font-extrabold text-amber-300 text-xs">⚠️ JALUR CADANGAN DIAKTIFKAN (BIB: ' + cleanBib + ')</div>' +
-                  '<p class="text-xs leading-relaxed">Permintaan Check-In untuk <strong>' + cleanBib + '</strong> telah dikirim dan disimpan ke Spreadsheet.</p>' +
-                '</div>';
-            }
-            setTimeout(function() {
-              window.loadParticipantsFromServer();
-            }, 2500);
+            verifyCheckInFromSpreadsheet(url, cleanBib, Boolean(isAuto), resultBox);
           },
           15000
         );
