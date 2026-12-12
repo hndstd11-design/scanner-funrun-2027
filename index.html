@@ -363,9 +363,63 @@
           return;
         }
 
+        const parts = [];
+        const mergedParams = Object.assign({}, queryParams || {}, {
+          _t: String(Date.now())
+        });
+        Object.keys(mergedParams).forEach(function(k) {
+          parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(mergedParams[k])));
+        });
+        const sep = cleanUrl.indexOf('?') !== -1 ? '&' : '?';
+        const baseEndpointWithParams = cleanUrl + sep + parts.join('&');
+
+        // 1. Coba fetch standar terlebih dahulu (jika Web App mengizinkan CORS)
+        let settled = false;
+        const finishOnce = function(fn, arg) {
+          if (settled) return;
+          settled = true;
+          fn(arg);
+        };
+
+        if (typeof fetch === 'function') {
+          const controller = typeof AbortController === 'function' ? new AbortController() : null;
+          const fetchTimer = setTimeout(function() {
+            if (controller) {
+              try { controller.abort(); } catch (e) {}
+            }
+          }, Math.min(timeoutMs || 15000, 9000));
+
+          fetch(baseEndpointWithParams, {
+            method: 'GET',
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: controller ? controller.signal : undefined
+          })
+            .then(function(resp) {
+              clearTimeout(fetchTimer);
+              if (!resp || !resp.ok) {
+                throw new Error('HTTP ' + (resp ? resp.status : 'error'));
+              }
+              return resp.text();
+            })
+            .then(function(rawText) {
+              clearTimeout(fetchTimer);
+              const trimmed = String(rawText || '').trim();
+              if (!trimmed) throw new Error('Respons kosong dari server.');
+              const jsonMatch = trimmed.match(/^[a-zA-Z0-9_$.]+\(([\s\S]*)\)\s*;?$/);
+              const payloadStr = jsonMatch && jsonMatch[1] ? jsonMatch[1] : trimmed;
+              const parsed = JSON.parse(payloadStr);
+              finishOnce(onSuccess, parsed);
+            })
+            .catch(function() {
+              clearTimeout(fetchTimer);
+              // Lanjut ke JSONP script tag jika fetch diblokir CORS atau redirect Google
+            });
+        }
+
+        // 2. Jalur JSONP <script> untuk melewati pembatasan lintas domain pada Google Apps Script
         const cbName = 'funrunCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
         const scriptEl = document.createElement('script');
-        let completed = false;
 
         const cleanup = function() {
           clearTimeout(timer);
@@ -380,41 +434,27 @@
         };
 
         const timer = setTimeout(function() {
-          if (completed) return;
-          completed = true;
           cleanup();
-          if (typeof onError === 'function') {
-            onError(new Error('Waktu tunggu respons server habis. Pastikan deployment Web App disetel ke "Anyone".'));
-          }
+          finishOnce(
+            onError,
+            new Error('Timeout / tidak ada balasan dari Web App. Pastikan Code.gs sudah di-Deploy (New version) dengan akses "Anyone".')
+          );
         }, timeoutMs || 15000);
 
         window[cbName] = function(payload) {
-          if (completed) return;
-          completed = true;
           cleanup();
-          if (typeof onSuccess === 'function') onSuccess(payload);
+          finishOnce(onSuccess, payload);
         };
 
         scriptEl.onerror = function() {
-          if (completed) return;
-          completed = true;
           cleanup();
-          if (typeof onError === 'function') {
-            onError(new Error('Gagal memuat respons dari Google Apps Script. Periksa URL /exec & akses "Anyone".'));
-          }
+          finishOnce(
+            onError,
+            new Error('Gagal memuat skrip dari URL Web App. Periksa URL /exec dan pastikan akses deployment diatur ke "Anyone".')
+          );
         };
 
-        const parts = [];
-        const mergedParams = Object.assign({}, queryParams || {}, {
-          callback: cbName,
-          _t: String(Date.now())
-        });
-        Object.keys(mergedParams).forEach(function(k) {
-          parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(mergedParams[k])));
-        });
-
-        const sep = cleanUrl.indexOf('?') !== -1 ? '&' : '?';
-        scriptEl.src = cleanUrl + sep + parts.join('&');
+        scriptEl.src = baseEndpointWithParams + '&callback=' + encodeURIComponent(cbName);
         document.body.appendChild(scriptEl);
       }
 
@@ -540,6 +580,15 @@
           url,
           { action: 'getparticipants' },
           function(data) {
+            if (data && data.success === false) {
+              const badgeErr = document.getElementById('scannerConnectionBadge');
+              if (badgeErr) {
+                badgeErr.textContent = '⚠️ Error Server GAS';
+                badgeErr.className = 'px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 text-xs font-bold';
+              }
+              showToast('Respons server: ' + (data.message || 'Gagal membaca data peserta.'), 'error');
+              return;
+            }
             const badge = document.getElementById('scannerConnectionBadge');
             if (badge) {
               badge.textContent = '🟢 Terhubung ke Spreadsheet';
@@ -666,34 +715,37 @@
           resultBox.innerHTML = '<p class="text-amber-300 font-bold">⏳ Memverifikasi BIB <strong>' + cleanBib + '</strong> &amp; menyimpan Check-In ke Spreadsheet...</p>';
         }
 
+        // Kirim sinyal check-in langsung ke server agar jika response JSONP lambat/terblokir, penulisan di Spreadsheet tetap berjalan
+        sendFireAndForgetCheckIn(url, cleanBib);
+
         requestJsonp(
           url,
           { action: 'checkin', bib: cleanBib },
           function(res) {
-            isCheckInBusy = false;
-            playBeep(Boolean(res && res.success));
-            if (!res || !res.success) {
+            if (res && res.success) {
+              isCheckInBusy = false;
+              playBeep(true);
+              const p = res.participant || {};
+              window.openCheckInSuccessModal(p, Boolean(res.alreadyCheckedIn));
+
               if (resultBox) {
-                resultBox.innerHTML = '<div class="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">❌ ' + ((res && res.message) || 'BIB tidak ditemukan.') + '</div>';
+                resultBox.innerHTML =
+                  '<div class="text-left space-y-3">' +
+                    '<span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold ' + (res.alreadyCheckedIn ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-500/25 text-emerald-300') + '">' +
+                      (res.alreadyCheckedIn ? '⚠️ SUDAH CHECK-IN SEBELUMNYA' : (isAuto ? '⚡ AUTO CHECK-IN BERHASIL' : '✅ CHECK-IN BERHASIL')) +
+                    '</span>' +
+                    '<h3 class="text-xl font-extrabold text-white">' + (p.nama || '-') + '</h3>' +
+                    '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + (p.bib || cleanBib) + '</strong> • NIP: <strong>' + (p.nip || '-') + '</strong></p>' +
+                    '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + (p.darurat || '-') + ' • Medis: ' + (p.medis || 'Tidak ada') + '</p>' +
+                    '<p class="text-[11px] text-emerald-300/80">Status: <strong>' + (p.statusCheckIn || 'Sudah Check-in') + '</strong> (' + (p.waktuCheckIn || '-') + ')</p>' +
+                  '</div>';
               }
+              window.loadParticipantsFromServer();
               return;
             }
-            const p = res.participant;
-            window.openCheckInSuccessModal(p, Boolean(res.alreadyCheckedIn));
 
-            if (resultBox) {
-              resultBox.innerHTML =
-                '<div class="text-left space-y-3">' +
-                  '<span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold ' + (res.alreadyCheckedIn ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-500/25 text-emerald-300') + '">' +
-                    (res.alreadyCheckedIn ? '⚠️ SUDAH CHECK-IN SEBELUMNYA' : (isAuto ? '⚡ AUTO CHECK-IN BERHASIL' : '✅ CHECK-IN BERHASIL')) +
-                  '</span>' +
-                  '<h3 class="text-xl font-extrabold text-white">' + p.nama + '</h3>' +
-                  '<p class="text-xs text-emerald-200/80">BIB: <strong class="text-amber-300">' + p.bib + '</strong> • NIP: <strong>' + p.nip + '</strong></p>' +
-                  '<p class="text-xs text-emerald-200/70">Kontak Darurat: ' + p.darurat + ' • Medis: ' + p.medis + '</p>' +
-                  '<p class="text-[11px] text-emerald-300/80">Status: <strong>' + (p.statusCheckIn || 'Sudah Check-in') + '</strong> (' + (p.waktuCheckIn || '-') + ')</p>' +
-                '</div>';
-            }
-            window.loadParticipantsFromServer();
+            // Jika server mengembalikan success:false, tetap cek ulang data peserta sekali sebelum menampilkan gagal
+            verifyCheckInFromSpreadsheet(url, cleanBib, Boolean(isAuto), resultBox);
           },
           function() {
             verifyCheckInFromSpreadsheet(url, cleanBib, Boolean(isAuto), resultBox);
